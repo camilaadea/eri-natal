@@ -21,8 +21,11 @@
   html, body { margin: 0; padding: 0; background: #0b1030; height: 100%; overflow: hidden;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none;
     font-family: 'Press Start 2P', monospace; }
-  #tela { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
-  #controles { position: fixed; inset: 0; pointer-events: none; display: none; }
+  #palco { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; }
+  /* modo deitado forçado: no celular em pé, o jogo gira 90 graus (segure o aparelho com o topo para a esquerda) */
+  body.girado #palco { width: 100vh; height: 100vw; transform-origin: top left; transform: rotate(90deg) translate(0, -100%); }
+  #tela { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+  #controles { position: absolute; inset: 0; pointer-events: none; display: none; }
   body.toque #controles { display: block; }
   .btn { position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); width: 64px; height: 64px; border-radius: 16px;
     background: rgba(255,255,255,0.14); border: 2px solid rgba(255,255,255,0.35); color: #fff; font-size: 22px;
@@ -32,11 +35,15 @@
   #bEsq { left: max(18px, env(safe-area-inset-left)); }
   #bDir { left: calc(max(18px, env(safe-area-inset-left)) + 80px); }
   #bPulo { right: max(18px, env(safe-area-inset-right)); width: 84px; height: 84px; border-radius: 42px; font-size: 14px; background: rgba(255,80,80,0.28); border-color: rgba(255,140,140,0.6); }
-  #topo { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); display: flex; gap: 8px; z-index: 2; }
+  #topo { position: absolute; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); display: flex; gap: 8px; z-index: 2; }
+  body.girado .btn { bottom: 18px; }
+  body.girado #bEsq { left: 18px; } body.girado #bDir { left: 98px; } body.girado #bPulo { right: 18px; }
+  body.girado #topo { top: 8px; right: 8px; }
   #topo button { width: 36px; height: 36px; border-radius: 8px; background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.3); color: #fff; font-size: 16px; font-family: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 </style>
 </head>
 <body>
+<div id="palco">
 <canvas id="tela" aria-label="Eri Levels: Natal em Blocos"></canvas>
 <div id="controles">
   <div class="btn" id="bEsq" aria-label="Esquerda">&#9664;</div>
@@ -46,6 +53,7 @@
 <div id="topo">
   <button id="bSom" title="Som">&#128266;</button>
   <button id="bPausa" title="Pausa">II</button>
+</div>
 </div>
 <script>
 'use strict';
@@ -728,12 +736,26 @@ function novaPartida(fase) {
 // ---------------------------------------------------------------
 const som = { ctx: null, ligado: true, proximaFalaAlice: 5, proximaFalaVilao: 0, proximaFalaEri: 8 };
 try { som.ligado = localStorage.getItem(CHAVE + '_som') !== 'off'; } catch (e) {}
+const SILENCIO = 'data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA';
 function audio() {
   if (!som.ctx) { try { som.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
-  if (som.ctx.state === 'suspended') som.ctx.resume().catch(() => {});
+  if (som.ctx.state !== 'running') { try { som.ctx.resume().catch(() => {}); } catch (e) {} }
   if (typeof decodificarPendentes === 'function') decodificarPendentes();
   return som.ctx;
 }
+// Chamado em cada toque: destrava o áudio no iPhone/iPad. Toca um buffer vazio no
+// WebAudio e um <audio> silencioso, que faz o iOS tratar a página como "mídia" e
+// tocar mesmo com a chave lateral no modo silencioso.
+function destravarAudio() {
+  const c = audio(); if (!c) return;
+  try { const b = c.createBuffer(1, 1, 22050); const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } catch (e) {}
+  try {
+    if (!som.silencio) { som.silencio = new Audio(SILENCIO); som.silencio.setAttribute('playsinline', ''); som.silencio.volume = 0.01; }
+    const pr = som.silencio.play(); if (pr && pr.catch) pr.catch(() => {});
+  } catch (e) {}
+}
+for (const ev of ['touchend', 'click', 'keydown']) addEventListener(ev, destravarAudio, { passive: true });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && som.ctx) audio(); });
 function tom(freq, dur, tipo = 'square', vol = 0.06, para = null, quando = 0) {
   if (!som.ligado) return;
   const c = audio(); if (!c) return;
@@ -902,7 +924,7 @@ addEventListener('keyup', e => {
 
 function botao(id, aoApertar, aoSoltar) {
   const el = document.getElementById(id);
-  const baixo = e => { e.preventDefault(); el.classList.add('ativo'); try { el.setPointerCapture(e.pointerId); } catch (x) {} aoApertar(); audio(); };
+  const baixo = e => { e.preventDefault(); el.classList.add('ativo'); try { el.setPointerCapture(e.pointerId); } catch (x) {} aoApertar(); destravarAudio(); };
   const cima = e => { e.preventDefault(); el.classList.remove('ativo'); aoSoltar(); };
   el.addEventListener('pointerdown', baixo);
   el.addEventListener('pointerup', cima);
@@ -916,13 +938,14 @@ botao('bPulo', () => { apertarPulo(); acaoGeral(); }, () => { teclas.pulo = fals
 
 const tela = document.getElementById('tela');
 tela.addEventListener('pointerdown', e => {
-  e.preventDefault(); audio();
-  if (e.pointerType === 'touch') document.body.classList.add('toque');
+  e.preventDefault(); destravarAudio();
+  if (e.pointerType === 'touch' && !document.body.classList.contains('toque')) { document.body.classList.add('toque'); redimensionar(); }
   if (jogo.estado === 'jogando') { apertarPulo(); setTimeout(() => { teclas.pulo = false; }, 180); }
   else acaoGeral();
 });
 tela.addEventListener('contextmenu', e => e.preventDefault());
 if (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) document.body.classList.add('toque');
+setTimeout(redimensionar, 0);
 
 document.getElementById('bSom').addEventListener('click', e => { e.preventDefault(); audio(); alternarSom(); });
 document.getElementById('bPausa').addEventListener('click', e => { e.preventDefault(); audio(); alternarPausa(); });
@@ -1188,9 +1211,15 @@ const flocos = []; { const r = semente(8); for (let i = 0; i < 60; i++) flocos.p
 // ---------------------------------------------------------------
 const g = tela.getContext('2d');
 let escala = 3, LW = BASE_W, LH = BASE_H;   // dimensões lógicas atuais
+function girarSePreciso() {
+  const girar = document.body.classList.contains('toque') && innerHeight > innerWidth;
+  document.body.classList.toggle('girado', girar);
+  return girar;
+}
 function redimensionar() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const W = Math.floor(innerWidth * dpr), H = Math.floor(innerHeight * dpr);
+  const girado = girarSePreciso();
+  const W = Math.floor((girado ? innerHeight : innerWidth) * dpr), H = Math.floor((girado ? innerWidth : innerHeight) * dpr);
   tela.width = W; tela.height = H;
   escala = Math.max(1, Math.floor(Math.min(W / BASE_W, H / BASE_H)));
   LW = Math.ceil(W / escala); LH = Math.ceil(H / escala);
@@ -1372,7 +1401,7 @@ function desenhaInicio(t) {
   if (jogo.recorde > 0) texto(`Recorde: ${jogo.recorde}`, LW - 16, 14, 6, '#ffe36b', 'right');
   const vozes = Object.keys(banco).filter(k => k !== 'trilha').length;
   texto(`Vozes: ${vozes}  |  Trilha: ${banco.trilha ? 'gravada' : '8 bits'}`, 16, 14, 5, '#8c86b8', 'left');
-  if (LH > LW * 1.1) texto('Vire o celular para jogar melhor', LW / 2, 60, 6, '#ff9ab0');
+  if (document.body.classList.contains('girado')) texto('Segure o celular deitado, com o topo para a esquerda', LW / 2, 62, 5, '#ff9ab0');
 }
 function desenhaFim(t) {
   painel(LW / 2 - 110, LH / 2 - 48, 220, 96);
