@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -21,9 +21,8 @@
   html, body { margin: 0; padding: 0; background: #0b1030; height: 100%; overflow: hidden;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none;
     font-family: 'Press Start 2P', monospace; }
+  /* o palco é do tamanho da área visível (o JS ajusta em px, porque no Safari do iPhone 100vh passa por trás da barra) */
   #palco { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; }
-  /* modo deitado forçado: no celular em pé, o jogo gira 90 graus (segure o aparelho com o topo para a esquerda) */
-  body.girado #palco { width: 100vh; height: 100vw; transform-origin: top left; transform: rotate(90deg) translate(0, -100%); }
   #tela { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
   #controles { position: absolute; inset: 0; pointer-events: none; display: none; }
   body.toque #controles { display: block; }
@@ -36,9 +35,6 @@
   #bDir { left: calc(max(18px, env(safe-area-inset-left)) + 80px); }
   #bPulo { right: max(18px, env(safe-area-inset-right)); width: 84px; height: 84px; border-radius: 42px; font-size: 14px; background: rgba(255,80,80,0.28); border-color: rgba(255,140,140,0.6); }
   #topo { position: absolute; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); display: flex; gap: 8px; z-index: 2; }
-  body.girado .btn { bottom: 18px; }
-  body.girado #bEsq { left: 18px; } body.girado #bDir { left: 98px; } body.girado #bPulo { right: 18px; }
-  body.girado #topo { top: 8px; right: 8px; }
   #topo button { width: 36px; height: 36px; border-radius: 8px; background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.3); color: #fff; font-size: 16px; font-family: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 </style>
 </head>
@@ -939,7 +935,7 @@ botao('bPulo', () => { apertarPulo(); acaoGeral(); }, () => { teclas.pulo = fals
 const tela = document.getElementById('tela');
 tela.addEventListener('pointerdown', e => {
   e.preventDefault(); destravarAudio();
-  if (e.pointerType === 'touch' && !document.body.classList.contains('toque')) { document.body.classList.add('toque'); redimensionar(); }
+  if (e.pointerType === 'touch') document.body.classList.add('toque');
   if (jogo.estado === 'jogando') { apertarPulo(); setTimeout(() => { teclas.pulo = false; }, 180); }
   else acaoGeral();
 });
@@ -1211,21 +1207,24 @@ const flocos = []; { const r = semente(8); for (let i = 0; i < 60; i++) flocos.p
 // ---------------------------------------------------------------
 const g = tela.getContext('2d');
 let escala = 3, LW = BASE_W, LH = BASE_H;   // dimensões lógicas atuais
-function girarSePreciso() {
-  const girar = document.body.classList.contains('toque') && innerHeight > innerWidth;
-  document.body.classList.toggle('girado', girar);
-  return girar;
-}
+const palco = document.getElementById('palco');
 function redimensionar() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const girado = girarSePreciso();
-  const W = Math.floor((girado ? innerHeight : innerWidth) * dpr), H = Math.floor((girado ? innerWidth : innerHeight) * dpr);
+  // área realmente visível (no iPhone, a barra do Safari cobre parte de 100vh)
+  const vv = window.visualViewport;
+  const cw = Math.round(vv ? vv.width : innerWidth), ch = Math.round(vv ? vv.height : innerHeight);
+  palco.style.width = cw + 'px'; palco.style.height = ch + 'px';
+  const W = Math.floor(cw * dpr), H = Math.floor(ch * dpr);
   tela.width = W; tela.height = H;
-  escala = Math.max(1, Math.floor(Math.min(W / BASE_W, H / BASE_H)));
+  const emPe = H > W * 1.1;
+  // em pé: a largura manda e o jogo fica maior; deitado: cabe tudo na altura
+  escala = Math.max(1, Math.floor(emPe ? W / 224 : Math.min(W / BASE_W, H / BASE_H)));
   LW = Math.ceil(W / escala); LH = Math.ceil(H / escala);
+  if (window.scrollY) scrollTo(0, 0);
 }
 addEventListener('resize', redimensionar);
-addEventListener('orientationchange', () => setTimeout(redimensionar, 200));
+addEventListener('orientationchange', () => { setTimeout(redimensionar, 150); setTimeout(redimensionar, 600); });
+if (window.visualViewport) { visualViewport.addEventListener('resize', redimensionar); visualViewport.addEventListener('scroll', redimensionar); }
 redimensionar();
 
 function texto(str, x, y, tam, cor, alinhar = 'center', sombra = true) {
@@ -1401,7 +1400,7 @@ function desenhaInicio(t) {
   if (jogo.recorde > 0) texto(`Recorde: ${jogo.recorde}`, LW - 16, 14, 6, '#ffe36b', 'right');
   const vozes = Object.keys(banco).filter(k => k !== 'trilha').length;
   texto(`Vozes: ${vozes}  |  Trilha: ${banco.trilha ? 'gravada' : '8 bits'}`, 16, 14, 5, '#8c86b8', 'left');
-  if (document.body.classList.contains('girado')) texto('Segure o celular deitado, com o topo para a esquerda', LW / 2, 62, 5, '#ff9ab0');
+  if (LH > LW * 1.1) texto('Deitado ou em pé, como preferir', LW / 2, 62, 5, '#ff9ab0');
 }
 function desenhaFim(t) {
   painel(LW / 2 - 110, LH / 2 - 48, 220, 96);
